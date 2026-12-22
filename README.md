@@ -1,158 +1,59 @@
-# OLX Deal Watcher (multi-user)
+# OLX Deal Watcher
 
-Alat koji prati OLX.ba oglase prema kriterijima **više različitih ljudi
-istovremeno**, i svakom šalje Telegram obavijesti **samo za njegove**
-stvari, na **njegov** chat - bez miješanja. Svako svoje postavke unosi
-sam, preko jednostavnog web obrasca, bez potrebe da zna GitHub, JSON, ili
-išta tehničko.
+A multi-user bot that monitors [OLX.ba](https://olx.ba) listings against each person's own criteria and sends Telegram notifications only for that person's matches, to that person's chat. Users configure everything through a simple web form: no GitHub account, JSON editing or technical knowledge needed.
 
-## Kako je sve povezano
+## Features
 
-```
-docs/index.html  (web obrazac, hostovan na GitHub Pages, besplatno)
-        │  korisnik popuni "šta tražim, do koje cijene, moj Telegram ID"
-        ▼
-Cloudflare Worker  (mali "server", besplatan, čuva GitHub token bezbjedno)
-        │  upisuje users/<ime>/criteria.json u repozitorij
-        ▼
-GitHub repozitorij (users/<ime>/criteria.json + seen_listings.json)
-        ▲
-        │  svakih 30 min pročita SVAKI users/<ime>/ folder
-GitHub Actions (scraper.py)  ◄── pokreće ga cron-job.org (spolja, pouzdanije)
-        │
-        ▼
-Telegram poruka -> pravom korisniku, na njegov chat_id
-```
+- **Multi-user:** every user has an isolated config and "already seen" list, so notifications never get mixed up
+- **Web form for setup:** users enter search URL, max price, keywords and their Telegram chat ID in a browser
+- **Flexible filtering:** required keywords (any / all), excluded keywords, price limits, and minimum speed (MHz), as used for RAM listings
+- **Optional vision fallback:** uses the Gemini API to analyze listing images when the text alone is not enough
+- **No server to maintain:** runs entirely on free tiers (GitHub Pages, Cloudflare Workers, GitHub Actions)
+- **No duplicate alerts:** each user's already-notified listings are tracked in `seen_listings.json`
 
-Ti (vlasnik repozitorija) si jedini koji ikad dira GitHub, Cloudflare i
-API ključeve. Svako ko koristi alat (uključujući tebe) samo otvara web
-obrazac i popunjava polja.
-
----
-
-## Dio A: Pripremi GitHub repozitorij
-
-Ovo je isto kao ranije (Telegram bot, Gemini ključ) uz jednu promjenu -
-`TELEGRAM_CHAT_ID` sekret **više nije potreban** kao GitHub Actions secret
-(sad je to dio svačijeg ličnog `criteria.json`, ne globalna postavka).
-
-**GitHub Actions Secrets** (Settings → Secrets and variables → Actions) -
-trebaju ti samo:
-- `TELEGRAM_BOT_TOKEN`
-- `GEMINI_API_KEY`
-
-(Ako imaš stari `TELEGRAM_CHAT_ID` secret od ranije, slobodno ga obriši -
-više se ne koristi.)
-
-Otpremi (ili commit-uj) sve fajlove iz ovog foldera u svoj repozitorij,
-uključujući nove: `cloudflare-worker/worker.js`, `docs/index.html`.
-
----
-
-## Dio B: Napravi Cloudflare Worker (pozadinski "server")
-
-1. Idi na **dash.cloudflare.com**, napravi besplatan nalog (ne treba
-   kartica za Workers Free plan)
-2. U meniju idi na **Workers & Pages** → **Create** → **Create Worker**
-3. Daj mu ime, npr. `olx-deal-watcher` (ovo postaje dio tvog URL-a)
-4. Klikni **Deploy** (kreira prazan "Hello World" worker za sad)
-5. Klikni **Edit code** (ili "Quick edit")
-6. **Obriši sav** postojeći kod u editoru, i zalijepi kompletan sadržaj
-   fajla `cloudflare-worker/worker.js` (otvori ga kod sebe u Notepad-u,
-   kopiraj sve)
-7. Klikni **Save and deploy** (ili **Deploy**)
-8. Zapamti/kopiraj svoj Worker URL - izgleda otprilike ovako:
-   `https://olx-deal-watcher.TVOJE-IME.workers.dev`
-
-### Dodaj Worker "secrets" (odvojeno od GitHub secrets - ovo je Cloudflare-ov sistem)
-
-1. Na stranici svog Worker-a, idi na **Settings** → **Variables and Secrets**
-2. Dodaj dvije varijable, obje kao tip **"Secret"** (ne "Text"):
-   - `GITHUB_TOKEN` - vrijednost: tvoj GitHub Personal Access Token (isti
-     tip kao za cron-job.org ranije - ako ga još imaš, iskoristi ga; ako
-     ne, napravi novi na github.com/settings/tokens sa `repo` dozvolom)
-   - `TELEGRAM_BOT_TOKEN` - vrijednost: isti bot token koji koristiš i za
-     GitHub Actions
-3. Sačuvaj (Save and deploy)
-
-**Bitna napomena o imenu repozitorija:** Otvori `cloudflare-worker/worker.js`
-i provjeri da linije `const OWNER = "adnanzukic";` i `const REPO = "OLX-Deal";`
-na vrhu fajla tačno odgovaraju tvom GitHub korisničkom imenu i imenu
-repozitorija. Ako se ne poklapaju, izmijeni ih i ponovo deploy-uj (Korak 6-7
-iznad, samo sa ispravkom).
-
----
-
-## Dio C: Uključi GitHub Pages (hostuje web obrazac, besplatno)
-
-1. U repozitoriju idi na **Settings** → **Pages**
-2. Pod "Build and deployment" → **Source**, izaberi **"Deploy from a branch"**
-3. Pod **Branch**, izaberi `main` i folder **`/docs`**
-4. Klikni **Save**
-5. Sačekaj minut-dva, pa osvježi stranicu - trebao bi vidjeti link tipa:
-   `https://TVOJE-IME.github.io/IME-REPOZITORIJA/`
-
----
-
-## Dio D: Poveži obrazac sa svojim Worker-om i botom
-
-Otvori `docs/index.html` (kroz GitHub "Edit" olovčicu, ili lokalno pa
-commit-uj), i promijeni ove dvije linije na dnu fajla (u `<script>` dijelu):
-
-```js
-const WORKER_URL = "https://olx-deal-watcher.TVOJ-SUBDOMAIN.workers.dev";
-const BOT_USERNAME = "TVOJ_BOT_USERNAME";
-```
-
-- `WORKER_URL` = tačan URL tvog Worker-a iz Dijela B
-- `BOT_USERNAME` = username tvog Telegram bota (bez @, onaj koji si dao
-  BotFather-u)
-
-Sačuvaj/commit-uj izmjenu.
-
----
-
-## Dio E: Isprobaj
-
-1. Otvori svoj GitHub Pages link (Dio C) u browseru
-2. Popuni obrazac (svoje ime, OLX link, cijenu, itd.)
-3. Klikni "Otvori bota" link, pošalji mu poruku, vrati se i klikni
-   "Pronađi moj Chat ID" - trebalo bi automatski popuniti polje
-4. Klikni "Sačuvaj postavke"
-5. Provjeri na GitHub-u (Code tab) da li se pojavio novi folder
-   `users/<tvoje-ime>/` sa `criteria.json` unutra
-6. Idi na **Actions** tab, ručno pokreni "OLX RAM Watcher" (Run workflow),
-   ili sačekaj sljedeći cron-job.org ciklus
-7. Provjeri log - trebao bi pisati da je obrađen tvoj korisnik i (ako ima
-   poklapanja) da su poslane obavijesti
-
----
-
-## Kako prijatelj koristi ovo
-
-Samo mu pošalji link sa Dijela C (`https://TVOJE-IME.github.io/...`).
-On:
-1. Otvori link
-2. Popuni šta traži (svoj OLX link, cijenu, ključne riječi)
-3. Pošalje poruku istom botu, klikne "Pronađi moj Chat ID"
-4. Sačuva
-
-Gotovo - njegove obavijesti idu na **njegov** Telegram, potpuno odvojeno
-od tvojih, bez da je ikad vidio GitHub, JSON, ili API ključ.
-
----
-
-## Testiranje lokalno (za tebe, kad nešto popravljaš u kodu)
-
-Isto kao ranije, samo sad `scraper.py` prolazi kroz **sve** foldere u
-`users/`. Napravi test folder ručno da probaš:
+## How it works
 
 ```
-users/test/criteria.json      (kopiraj strukturu iz primjera ispod)
-users/test/seen_listings.json  (sadržaj: {})
+docs/index.html            Web form (GitHub Pages)
+        |  user submits search criteria + Telegram chat ID
+        v
+Cloudflare Worker          Small serverless API; keeps the GitHub token secret
+        |  writes users/<name>/criteria.json into the repository
+        v
+GitHub repository          users/<name>/criteria.json + seen_listings.json
+        ^
+        |  every 30 minutes, reads every users/<name>/ folder
+GitHub Actions             Runs scraper.py (triggered by cron-job.org for reliable timing)
+        |
+        v
+Telegram Bot API           Message sent to the correct user's chat_id
 ```
 
-Primjer `criteria.json` strukture:
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Scraper and filtering | Python |
+| Image analysis (optional) | Google Gemini API |
+| Notifications | Telegram Bot API |
+| Backend for the form | Cloudflare Workers (JavaScript) |
+| Frontend | HTML/JavaScript on GitHub Pages |
+| Automation / scheduling | GitHub Actions + cron-job.org |
+| Storage | JSON files in the Git repository |
+
+## Repository structure
+
+```
+scraper.py                     Main script: loads each user's criteria, scrapes, filters, notifies
+requirements.txt               Python dependencies
+cloudflare-worker/worker.js    Worker that saves user settings into the repo
+docs/index.html                Web form served by GitHub Pages
+users/<name>/criteria.json     One user's search settings
+users/<name>/seen_listings.json   Listings that user has already been notified about
+```
+
+## Example `criteria.json`
+
 ```json
 {
   "display_name": "Test",
@@ -164,28 +65,40 @@ Primjer `criteria.json` strukture:
   "min_speed_mhz": 3000,
   "single_stick_max_price_km": 71,
   "use_vision_fallback": true,
-  "telegram_chat_id": "TVOJ_CHAT_ID"
+  "telegram_chat_id": "YOUR_CHAT_ID"
 }
 ```
 
-Zatim isto kao ranije:
-```
+## Setup
+
+You need free accounts on GitHub, Cloudflare and Telegram (a bot created with BotFather), plus a Gemini API key.
+
+1. **Repository and secrets.** Push the code to your repository. Under *Settings > Secrets and variables > Actions*, add `TELEGRAM_BOT_TOKEN` and `GEMINI_API_KEY`.
+2. **Cloudflare Worker.** Create a Worker, paste in `cloudflare-worker/worker.js`, and add two secrets: `GITHUB_TOKEN` (a GitHub token allowed to write to this repository) and `TELEGRAM_BOT_TOKEN`. Set `OWNER` and `REPO` at the top of `worker.js` to your GitHub username and repository name.
+3. **GitHub Pages.** Under *Settings > Pages*, deploy from branch `main`, folder `/docs`.
+4. **Connect the form.** In `docs/index.html`, set `WORKER_URL` (your Worker URL) and `BOT_USERNAME` (your bot's username, without `@`).
+5. **Schedule.** Trigger the GitHub Actions workflow every 30 minutes, for example with cron-job.org.
+
+Then open the GitHub Pages link, fill in the form, message the bot, click "find my chat ID" and save. A new `users/<name>/` folder appears in the repository and the next scheduled run starts matching.
+
+## Run locally
+
+```bash
 pip install -r requirements.txt
-$env:TELEGRAM_BOT_TOKEN="..."
-$env:GEMINI_API_KEY="..."
+export TELEGRAM_BOT_TOKEN="..."
+export GEMINI_API_KEY="..."
 python scraper.py
 ```
 
----
+On Windows PowerShell, use `$env:TELEGRAM_BOT_TOKEN="..."` instead of `export`. To test, create `users/test/criteria.json` (see the example above) and `users/test/seen_listings.json` containing `{}`.
 
-## Šta ako nešto ne radi
+## Troubleshooting
 
-- **Obrazac javlja grešku pri čuvanju** - otvori browser konzolu (F12 →
-  Console) da vidiš tačnu grešku, najčešće je pogrešan `WORKER_URL` ili
-  Worker nema ispravno podešene secrete (Dio B)
-- **"Pronađi moj Chat ID" ne nalazi ništa** - pošalji botu poruku PRVO, pa
-  odmah klikni dugme (Telegram pamti samo skorašnje poruke za ovu svrhu)
-- **Notifikacije ne stižu nikom** - provjeri GitHub Actions log (Actions
-  tab → klikni na run → check-olx) za tačnu grešku
-- Za sve ostalo, pošalji mi poruku o grešci (screenshot loga ili konzole)
-  pa rješavamo zajedno, kao i do sad
+- **The form shows an error when saving:** open the browser console (F12) and check the message. The usual causes are a wrong `WORKER_URL` or missing Worker secrets.
+- **"Find my chat ID" finds nothing:** message the bot first, then click the button right away.
+- **No notifications arrive:** check the GitHub Actions run log for the exact error.
+
+## Notes
+
+- Secrets (bot token, Gemini key, GitHub token) are never stored in the repository. They live in GitHub Actions and Cloudflare secrets.
+- This is a personal project built to learn automation, scheduling and API integration. It is not affiliated with OLX.
