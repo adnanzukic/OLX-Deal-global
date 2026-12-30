@@ -1,6 +1,6 @@
 {
   "display_name": "Monitor",
-  "search_url": "https://olx.ba/pretraga?attr=&attr_encoded=1&q=gaming+monitor&category_id=163&models=0&sort_by=price&sort_order=asc&price_from=80&price_to=200",
+  "search_url": "https://olx.ba/pretraga?q=gaming+monitor&price_to=200",
   "active": true,
   "max_price_km": 200,
   "required_keywords_any": [],
